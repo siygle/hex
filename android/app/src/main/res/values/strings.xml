@@ -159,8 +159,10 @@
          size in MB (ModelStore.english). -->
     <string name="fast_english">Faster English dictation</string>
     <string name="fast_english_detail">Several times faster after a one-time %1$d MB download. Other languages are unchanged.</string>
-    <string name="qwen_chinese">Qwen3-ASR 0.6B (Chinese)</string>
-    <string name="qwen_chinese_detail">Uses Qwen3-ASR 0.6B (Q4_K_M, %1$d MB) for Chinese and Chinese/English dictation. Falls back to Whisper until downloaded.</string>
+    <string name="qwen_chinese">Qwen3-ASR (Chinese)</string>
+    <string name="qwen_chinese_detail">Switch between 0.6B and 1.7B for Chinese dictation. Switching deletes the previous model to save storage.</string>
+    <string name="qwen_model_06b_detail">%1$d MB · Faster, matches desktop 0.6B precision</string>
+    <string name="qwen_model_17b_detail">%1$d MB · Higher accuracy for Chinese and Taiwanese accents</string>
     <string name="traditional_chinese">Traditional Chinese (OpenCC)</string>
     <string name="traditional_chinese_detail">Converts Chinese dictation output to Taiwan Traditional Chinese (s2twp).</string>
     <string name="fast_english_download">Download %1$d MB</string>

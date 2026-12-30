@@ -106,15 +106,38 @@ class QwenChineseAndOpenCCTest {
         assertEquals(2, standardCalls)
     }
 
-    @Test fun qwenModelStoreChecksSizeAndHash() {
-        assertEquals(590, ModelStore.qwenChinese.megabytes)
+    @Test fun qwenModelStoresCheckSizeHashAndDeletePreviousOnSwitch() {
+        assertEquals(850, ModelStore.qwen06B.megabytes)
+        assertEquals(1320, ModelStore.qwen17B.megabytes)
+        assertEquals(QwenModel.Small06B, QwenModel.matching(null))
+        assertEquals(QwenModel.Small06B, QwenModel.matching("0.6b"))
+        assertEquals(QwenModel.Large17B, QwenModel.matching("1.7b"))
+
         val dir = createTempDirectory().toFile()
-        val file = File(dir, ModelStore.qwenChinese.fileName)
-        RandomAccessFile(file, "rw").use { it.setLength(589_560_480L) }
-        assertNotNull(ModelStore.qwenChinese.installedIn(dir))
-        assertEquals(null, ModelStore.qwenChinese.verifiedIn(dir))
-        assertFalse(file.exists())
-        assertEquals(ModelStore.State.Available, ModelStore.qwenChinese.state.value)
+        val f06 = File(dir, ModelStore.qwen06B.fileName)
+        RandomAccessFile(f06, "rw").use { it.setLength(850_423_456L) }
+        assertNotNull(ModelStore.qwen06B.installedIn(dir))
+        assertEquals(null, ModelStore.qwen06B.verifiedIn(dir))
+        assertFalse(f06.exists())
+        assertEquals(ModelStore.State.Available, ModelStore.qwen06B.state.value)
+
+        // Switching to 1.7B deletes 0.6B and legacy qwen files while preserving 1.7B and non-Qwen files.
+        val old06 = File(dir, ModelStore.qwen06B.fileName).apply { writeText("old06") }
+        val legacy = File(dir, "qwen3-asr-0.6b-q4_k_m-legacy.gguf").apply { writeText("legacy") }
+        val keep17 = File(dir, ModelStore.qwen17B.fileName).apply { writeText("keep17") }
+        val whisper = File(dir, ModelStore.small.fileName).apply { writeText("whisper") }
+
+        ModelStore.deleteOtherQwenModelsIn(dir, keep = QwenModel.Large17B)
+
+        assertFalse(old06.exists())
+        assertFalse(legacy.exists())
+        assertTrue(keep17.exists())
+        assertTrue(whisper.exists())
+
+        // Switching back to 0.6B deletes 1.7B.
+        ModelStore.deleteOtherQwenModelsIn(dir, keep = QwenModel.Small06B)
+        assertFalse(keep17.exists())
+        assertTrue(whisper.exists())
     }
 
     @Test fun openCCMatchesReferenceS2twp() {

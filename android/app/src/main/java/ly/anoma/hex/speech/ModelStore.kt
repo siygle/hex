@@ -53,10 +53,37 @@ internal class ModelStore private constructor(private val name: String, private 
         val english = ModelStore("parakeet-tdt_ctc-110m", 135373280L, "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
             "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q8_0.gguf",
             "gguf", wifiFirst = true)
-        /** Qwen3-ASR 0.6B (Q4_K_M), for Chinese (and Chinese/English) dictation through transcribe.cpp. */
-        val qwenChinese = ModelStore("qwen3-asr-0.6b-q4_k_m", 589560480L, "5b58f32a58ffa2c8783e0b0963485623e286e6272d953dfc9e28bc3447dee0c0",
-            "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/e4e16599b900eb0cb36e524514756bb92eb092b7/Qwen3-ASR-0.6B-Q4_K_M.gguf",
+        /** Qwen3-ASR 0.6B (Q8_0), matching desktop Hex's 0.6B quantization for Chinese dictation. */
+        val qwen06B = ModelStore("qwen3-asr-0.6b-q8_0", 850423456L, "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
+            "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/e4e16599b900eb0cb36e524514756bb92eb092b7/Qwen3-ASR-0.6B-Q8_0.gguf",
             "gguf", wifiFirst = true)
+        /** Qwen3-ASR 1.7B (Q4_K_M), higher Chinese & Taiwanese accent accuracy while fitting in phone memory. */
+        val qwen17B = ModelStore("qwen3-asr-1.7b-q4_k_m", 1319830496L, "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e",
+            "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/0e0a596e3959c3f3f2ab7d443a5b6f0f4a4bba6f/Qwen3-ASR-1.7B-Q4_K_M.gguf",
+            "gguf", wifiFirst = true)
+
+        /** Deletes every Qwen3-ASR model file (and partial/legacy downloads) except [keep], freeing storage immediately
+         * when switching between 0.6B and 1.7B. */
+        fun deleteOtherQwenModels(context: Context, keep: QwenModel) {
+            val app = context.applicationContext
+            for (model in QwenModel.entries) if (model != keep) model.store.delete(app)
+            deleteLegacyQwenFilesIn(app.noBackupFilesDir, keep)
+        }
+
+        internal fun deleteOtherQwenModelsIn(dir: File, keep: QwenModel) {
+            for (model in QwenModel.entries) if (model != keep) model.store.deleteIn(dir)
+            deleteLegacyQwenFilesIn(dir, keep)
+        }
+
+        private fun deleteLegacyQwenFilesIn(dir: File, keep: QwenModel) {
+            val keepFile = keep.store.fileName
+            val keepPart = "${keep.store.name}-${keep.store.hash}.part"
+            dir.listFiles().orEmpty().forEach { file ->
+                if (file.name.startsWith("qwen3-asr-") && file.name != keepFile && file.name != keepPart) {
+                    file.delete()
+                }
+            }
+        }
     }
 
     enum class Problem { Connection, Server, Space }

@@ -117,7 +117,9 @@ class MainActivity : ComponentActivity() {
         refresh()
         ModelStore.small.refresh(this)
         ModelStore.english.refresh(this)
-        ModelStore.qwenChinese.refresh(this)
+        ModelStore.qwen06B.refresh(this)
+        ModelStore.qwen17B.refresh(this)
+        ModelStore.deleteOtherQwenModels(this, speech.qwenModel)
         setContent {
             HexTheme {
                 BackHandler(page == 2) { go(1) }
@@ -147,8 +149,10 @@ class MainActivity : ComponentActivity() {
     /** The speech model's download, from setup's first tap: it waits for Wi-Fi on mobile data (ModelStore). */
     private fun downloadModel() {
         ModelStore.small.download(this)
-        if (speech.qwenChinese && (speech.spoken == DictationLanguage.Chinese || DictationLanguage.Chinese in speech.candidates))
-            ModelStore.qwenChinese.download(this)
+        if (speech.qwenChinese && (speech.spoken == DictationLanguage.Chinese || DictationLanguage.Chinese in speech.candidates)) {
+            ModelStore.deleteOtherQwenModels(this, speech.qwenModel)
+            speech.qwenModel.store.download(this)
+        }
     }
     /** The speech model row's action: Download or Try again, or, while it waits for Wi-Fi, the download on mobile data. */
     private fun modelRowAction() {

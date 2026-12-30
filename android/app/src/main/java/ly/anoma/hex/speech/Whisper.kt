@@ -35,7 +35,7 @@ internal interface Recognizer {
 internal const val LOW_MEMORY_NOTE = "Low on memory: used standard dictation."
 
 internal class LocalSpeech(private val app: Context) : Recognizer {
-    override fun prepare(options: SpeechOptions) = SpeechModel.prepare(app, engineFor(options))
+    override fun prepare(options: SpeechOptions) = SpeechModel.prepare(app, engineFor(options), options.qwenModel)
     override fun decode(pcm: ShortArray, count: Int, options: SpeechOptions, job: Long): Heard {
         if (options.traditionalChinese) OpenCC.ensureLoaded(app)
         val decoded = SpeechModel.decode(app, pcm, count, options, job)
@@ -68,8 +68,8 @@ internal object SpeechModel {
     private var loaded: String? = null
     /** Active transcribe.cpp session (Parakeet or Qwen3-ASR), while it is the model loaded. */
     private var english = 0L
-    /** Which engine owns [english], so switching between Parakeet and Qwen3-ASR reloads cleanly. */
-    private var transcribeKind: Engine? = null
+    /** Path of the model file currently loaded into [english], so switching between Parakeet, 0.6B, and 1.7B reloads. */
+    private var transcribeFile: String? = null
     /** Whether libhexenglish.so has been loaded in this process: until then nothing touches [Parakeet]. */
     @Volatile private var englishUsed = false
     /** Android's available memory below which an English dictation keeps today's model, when that is the one loaded,
@@ -114,12 +114,12 @@ internal object SpeechModel {
     /** Models opened since the process started (today's or the faster one), so a caller can tell whether a load read one. */
     private var opened = 0L
 
-    @Synchronized fun prepare(app: Context, engine: Engine): Boolean {
+    @Synchronized fun prepare(app: Context, engine: Engine, qwenModel: QwenModel = QwenModel.Small06B): Boolean {
         val before = opened
         val fallback = when (engine) {
             Engine.Standard -> true
-            Engine.English -> openTranscribe(app, Engine.English, ModelStore.english) != null
-            Engine.QwenChinese -> openTranscribe(app, Engine.QwenChinese, ModelStore.qwenChinese) != null
+            Engine.English -> openTranscribe(app, ModelStore.english) != null
+            Engine.QwenChinese -> openTranscribe(app, qwenModel.store) != null
         }
         if (fallback) { load(app); ensurePool() }
         keep()
@@ -149,10 +149,10 @@ internal object SpeechModel {
         val before = opened
         decodeAt = 0L; decodeCpu = -1L; whisperRan = false
         val decoded = transcribe(engineFor(options), pcm, count, { abandoned == job },
-            english = { audio, n -> openTranscribe(app, Engine.English, ModelStore.english) ?: decodeEnglish(app, audio, n, options.recognitionHints, job) },
+            english = { audio, n -> openTranscribe(app, ModelStore.english) ?: decodeEnglish(app, audio, n, options.recognitionHints, job) },
             standard = { audio, n -> decodeStandard(app, audio, n, options.languages.joinToString(",") { it.code }, options.translate,
                 whisperPrompt(options.recognitionHints), job) },
-            qwen = { audio, n -> openTranscribe(app, Engine.QwenChinese, ModelStore.qwenChinese) ?: decodeQwen(audio, n, options, job) })
+            qwen = { audio, n -> openTranscribe(app, options.qwenModel.store) ?: decodeQwen(audio, n, options, job) })
         val ended = System.nanoTime()
         val started = if (decodeAt != 0L) decodeAt else ended
         val processor = cpuMs().let { if (it < 0 || decodeCpu < 0) -1L else it - decodeCpu }
@@ -198,9 +198,9 @@ internal object SpeechModel {
 
     private fun decodeQwen(pcm: ShortArray, count: Int, options: SpeechOptions, job: Long): EnglishResult {
         decodeStarts()
-        // When Automatic listens among multiple languages (e.g. Chinese + English), let Qwen3-ASR auto-detect;
-        // otherwise hint Chinese explicitly.
-        val language = if (options.candidates.size > 1) null else options.spoken.code
+        // Always pass the Chinese language hint ("zh"): Qwen3-ASR still transcribes embedded English terms while
+        // preventing short clips or Taiwanese Mandarin from drifting to other languages.
+        val language = options.spoken.code
         val vocabulary = options.recognitionHints.takeIf { it.isNotEmpty() }?.toTypedArray()
         return Parakeet.decode(english, pcm, count, vocabulary, language = language, wordTimestamps = false, job = job)
             ?.decodeToString()?.trim()
@@ -260,7 +260,7 @@ internal object SpeechModel {
      * runs it (its own thread count, SentenceEnds included); null when that model isn't downloaded or failed. Opening it
      * frees today's model, as a dictation would; the timing starts once it is open. */
     @Synchronized fun measureEnglish(app: Context, pcm: ShortArray, job: Long): Measured? {
-        if (ModelStore.english.installed(app) == null || openTranscribe(app, Engine.English, ModelStore.english) != null) return null
+        if (ModelStore.english.installed(app) == null || openTranscribe(app, ModelStore.english) != null) return null
         val cpu = android.os.Process.getElapsedCpuTime()
         val started = System.nanoTime()
         val result = decodeEnglish(app, pcm, pcm.size, emptyList(), job)
@@ -307,11 +307,11 @@ internal object SpeechModel {
 
     private fun unload() { if (handle != 0L) Whisper.free(handle); handle = 0L; loaded = null }
 
-    /** Opens a transcribe.cpp model ([ModelStore.english] or [ModelStore.qwenChinese]), freeing any other loaded
-     * session; null when it is ready, else why it can't run. Its file is hashed once per process ([ModelStore.verified]). */
-    private fun openTranscribe(app: Context, engine: Engine, store: ModelStore): EnglishResult.Unavailable? {
-        if (english != 0L && transcribeKind == engine) return null
+    /** Opens a transcribe.cpp model ([ModelStore.english], [ModelStore.qwen06B], or [ModelStore.qwen17B]), freeing any
+     * other loaded session; null when it is ready, else why it can't run. Its file is hashed once per process. */
+    private fun openTranscribe(app: Context, store: ModelStore): EnglishResult.Unavailable? {
         val file = store.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
+        if (english != 0L && transcribeFile == file.absolutePath) return null
         if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
         unload(); freeEnglish()
         val loadedSession = try {
@@ -324,12 +324,12 @@ internal object SpeechModel {
             return EnglishResult.Unavailable(if (Parakeet.outOfMemory()) Unready.LowMemory else Unready.LoadFailed)
         }
         english = loadedSession
-        transcribeKind = engine
+        transcribeFile = file.absolutePath
         englishUsed = true
         return null
     }
 
-    private fun freeEnglish() { if (english != 0L) Parakeet.free(english); english = 0L; transcribeKind = null }
+    private fun freeEnglish() { if (english != 0L) Parakeet.free(english); english = 0L; transcribeFile = null }
 
     private fun shortOfMemory(app: Context): Boolean {
         // Debug builds only: "adb shell setprop log.tag.HexLowMemory DEBUG" acts out a shortage, to see the fallback.

@@ -190,6 +190,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val signatureSameLine = remember(revision) { speech.signatureSameLine }
     val fastEnglish = remember(revision) { speech.fastEnglish }
     val qwenChinese = remember(revision) { speech.qwenChinese }
+    val qwenModel = remember(revision) { speech.qwenModel }
     val traditionalChinese = remember(revision) { speech.traditionalChinese }
     val pickModel = remember(revision) { speech.pickModel }
     // Labs › Pick the English model for this phone chose faster English dictation, and nobody turned it off since.
@@ -203,7 +204,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val storedFixes = remember(revision) { fixStore.hasRecords() }
     var forgetting by remember { mutableStateOf(false) }
     val english = ModelStore.english.state.collectAsState().value
-    val qwen = ModelStore.qwenChinese.state.collectAsState().value
+    val qwen06State = ModelStore.qwen06B.state.collectAsState().value
+    val qwen17State = ModelStore.qwen17B.state.collectAsState().value
+    val qwen = if (qwenModel == QwenModel.Large17B) qwen17State else qwen06State
     var signatureDraft by remember { mutableStateOf(speech.signatureText) }
     val emojiSuggestions = remember(revision) { typing.emojiSuggestions }
     val emojiSearch = remember(revision) { typing.emojiSearch }
@@ -450,27 +453,54 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (line != null) { Rule(); Entry(line, action = { open(Page.Labs) }, titleLines = 3) }
                         }
                         Card {
-                            val qwenSize = ModelStore.qwenChinese.megabytes
-                            Toggle(stringResource(R.string.qwen_chinese), stringResource(R.string.qwen_chinese_detail, qwenSize),
+                            val activeStore = qwenModel.store
+                            val qwenSize = activeStore.megabytes
+                            Toggle(stringResource(R.string.qwen_chinese), stringResource(R.string.qwen_chinese_detail),
                                 qwenChinese, noteLines = Int.MAX_VALUE) {
                                 speech.qwenChinese = it
-                                if (!it && qwen != ModelStore.State.Ready) ModelStore.qwenChinese.delete(context)
+                                if (!it && qwen != ModelStore.State.Ready) activeStore.delete(context)
                             }
                             if (qwenChinese) {
+                                QwenModel.entries.forEach { choice ->
+                                    Rule()
+                                    val detail = when (choice) {
+                                        QwenModel.Small06B -> stringResource(R.string.qwen_model_06b_detail, choice.store.megabytes)
+                                        QwenModel.Large17B -> stringResource(R.string.qwen_model_17b_detail, choice.store.megabytes)
+                                    }
+                                    Entry(choice.label, detail, value = if (qwenModel == choice) "✓" else "",
+                                        noteLines = Int.MAX_VALUE, action = {
+                                            if (qwenModel != choice) {
+                                                speech.qwenModel = choice
+                                                SpeechModel.releaseSoon()
+                                                ModelStore.deleteOtherQwenModels(context, keep = choice)
+                                                choice.store.download(context)
+                                            }
+                                        })
+                                }
                                 Rule()
                                 when (qwen) {
                                     ModelStore.State.Available -> Entry(stringResource(R.string.fast_english_download, qwenSize), value = "",
-                                        action = { ModelStore.qwenChinese.download(context) })
+                                        action = {
+                                            ModelStore.deleteOtherQwenModels(context, keep = qwenModel)
+                                            activeStore.download(context)
+                                        })
                                     ModelStore.State.WaitingForWifi -> Entry(stringResource(R.string.fast_english_waiting_wifi, qwenSize),
                                         value = stringResource(R.string.model_use_mobile_data),
-                                        action = { ModelStore.qwenChinese.useMobileData(context) }, titleLines = 2)
+                                        action = {
+                                            ModelStore.deleteOtherQwenModels(context, keep = qwenModel)
+                                            activeStore.useMobileData(context)
+                                        }, titleLines = 2)
                                     is ModelStore.State.Loading -> Entry(stringResource(R.string.fast_english_loading, qwenSize, qwen.percent))
                                     is ModelStore.State.Retry -> Entry(stringResource(fastEnglishProblem(qwen.problem)),
                                         value = stringResource(R.string.model_try_again),
-                                        action = { ModelStore.qwenChinese.download(context) })
+                                        action = { activeStore.download(context) })
                                     ModelStore.State.Ready -> Entry(stringResource(R.string.fast_english_ready, qwenSize),
                                         value = stringResource(R.string.fast_english_delete),
-                                        action = { ModelStore.qwenChinese.delete(context); speech.qwenChinese = false })
+                                        action = {
+                                            SpeechModel.releaseSoon()
+                                            activeStore.delete(context)
+                                            speech.qwenChinese = false
+                                        })
                                 }
                             }
                             Rule()

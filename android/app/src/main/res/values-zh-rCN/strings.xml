@@ -143,8 +143,10 @@
     <string name="labs_dictation">听写</string>
     <string name="fast_english">更快的英语听写</string>
     <string name="fast_english_detail">一次性下载 %1$d MB 后，英语听写快数倍。其他语言不受影响。</string>
-    <string name="qwen_chinese">Qwen3-ASR 0.6B（中文）</string>
-    <string name="qwen_chinese_detail">使用 Qwen3-ASR 0.6B（Q4_K_M，%1$d MB）进行中文及中英混合听写。下载完成前将回退至 Whisper。</string>
+    <string name="qwen_chinese">Qwen3-ASR（中文）</string>
+    <string name="qwen_chinese_detail">可在 0.6B 与 1.7B 之间自由切换，切换后会自动删除旧模型以节省空间。</string>
+    <string name="qwen_model_06b_detail">%1$d MB · 速度较快，与桌面版 0.6B 相同精度</string>
+    <string name="qwen_model_17b_detail">%1$d MB · 更高的中文与口音识别准确度</string>
     <string name="traditional_chinese">繁体中文输出（OpenCC）</string>
     <string name="traditional_chinese_detail">将中文听写结果通过 OpenCC（s2twp）转换为台湾繁体中文。</string>
     <string name="fast_english_download">下载 %1$d MB</string>

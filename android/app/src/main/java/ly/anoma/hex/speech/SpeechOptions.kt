@@ -7,6 +7,21 @@ import android.os.Build
 import java.util.Locale
 
 internal enum class Style { Polished, Casual, Notes, Verbatim }
+
+/** Selectable Qwen3-ASR model variants for Chinese dictation. Switching deletes the previous variant's file. */
+internal enum class QwenModel(val id: String, val label: String) {
+    Small06B("0.6b", "Qwen3-ASR 0.6B (Q8_0)"),
+    Large17B("1.7b", "Qwen3-ASR 1.7B (Q4_K_M)");
+
+    val store: ModelStore get() = when (this) {
+        Small06B -> ModelStore.qwen06B
+        Large17B -> ModelStore.qwen17B
+    }
+
+    companion object {
+        fun matching(id: String?): QwenModel = entries.firstOrNull { it.id == id } ?: Small06B
+    }
+}
 /** A keyboard layout's language: its keys, accents and typing model. Dictation languages are
  * [DictationLanguage]; a language can be dictated without a layout of its own, and a layout can have keys
  * without a typing model of its own yet ([hasModel] false): Русский's ЙЦУКЕН, Magyar's QWERTZ, Svenska's
@@ -154,8 +169,10 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
                                    /** Labs › Dictation › Words in the field: terms read from the field as this dictation
                                     * started ([FieldWords]), hints for it alone and never forced spellings. */
                                    val fieldHints: List<String> = emptyList(),
-                                   /** Qwen3-ASR 0.6B for Chinese dictation (transcribe.cpp). */
+                                   /** Qwen3-ASR for Chinese dictation (transcribe.cpp). */
                                    val qwenChinese: Boolean = false,
+                                   /** Selected Qwen3-ASR variant (0.6B Q8_0 or 1.7B Q4_K_M). */
+                                   val qwenModel: QwenModel = QwenModel.Small06B,
                                    /** OpenCC s2twp conversion to Traditional Chinese (Taiwan) for Chinese dictation. */
                                    val traditionalChinese: Boolean = false) {
     /** The languages the standard model may write in, [spoken] first. */
@@ -306,10 +323,14 @@ internal class SpeechPreferences(private val context: Context) {
     var fieldWords: Boolean
         get() = prefs.getBoolean("fieldWords", false)
         set(value) { prefs.edit().putBoolean("fieldWords", value).apply() }
-    // Qwen3-ASR 0.6B for Chinese dictation, on by default in this build.
+    // Qwen3-ASR for Chinese dictation, on by default in this build.
     var qwenChinese: Boolean
         get() = prefs.getBoolean("qwenChinese", true)
         set(value) { prefs.edit().putBoolean("qwenChinese", value).apply() }
+    // Selected Qwen3-ASR variant: 0.6B (Q8_0) or 1.7B (Q4_K_M).
+    var qwenModel: QwenModel
+        get() = QwenModel.matching(prefs.getString("qwenModel", null))
+        set(value) { prefs.edit().putString("qwenModel", value.id).apply() }
     // OpenCC Traditional Chinese (Taiwan, s2twp) output for Chinese dictation, on by default in this build.
     var traditionalChinese: Boolean
         get() = prefs.getBoolean("traditionalChinese", true)
@@ -325,6 +346,6 @@ internal class SpeechPreferences(private val context: Context) {
         return SpeechOptions(style, spoken, clean, translated, lowercase, endWithPeriod, formatLists, spokenPunctuation,
             vocabulary, fastEnglish, learned, learnFixes, recognitionHints(terms, learned, learnFixes, translated),
             if (customVocabulary) wordReplacements else emptyList(), candidates,
-            qwenChinese = qwenChinese, traditionalChinese = traditionalChinese)
+            qwenChinese = qwenChinese, qwenModel = qwenModel, traditionalChinese = traditionalChinese)
     }
 }
