@@ -153,7 +153,11 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
                                    val candidates: List<DictationLanguage> = emptyList(),
                                    /** Labs › Dictation › Words in the field: terms read from the field as this dictation
                                     * started ([FieldWords]), hints for it alone and never forced spellings. */
-                                   val fieldHints: List<String> = emptyList()) {
+                                   val fieldHints: List<String> = emptyList(),
+                                   /** Qwen3-ASR 0.6B for Chinese dictation (transcribe.cpp). */
+                                   val qwenChinese: Boolean = false,
+                                   /** OpenCC s2twp conversion to Traditional Chinese (Taiwan) for Chinese dictation. */
+                                   val traditionalChinese: Boolean = false) {
     /** The languages the standard model may write in, [spoken] first. */
     val languages get() = candidates.ifEmpty { listOf(spoken) }
     /** These options once the decode chose [heard] among [candidates]: the text is formatted and inserted in it, and it
@@ -302,6 +306,14 @@ internal class SpeechPreferences(private val context: Context) {
     var fieldWords: Boolean
         get() = prefs.getBoolean("fieldWords", false)
         set(value) { prefs.edit().putBoolean("fieldWords", value).apply() }
+    // Qwen3-ASR 0.6B for Chinese dictation, on by default in this build.
+    var qwenChinese: Boolean
+        get() = prefs.getBoolean("qwenChinese", true)
+        set(value) { prefs.edit().putBoolean("qwenChinese", value).apply() }
+    // OpenCC Traditional Chinese (Taiwan, s2twp) output for Chinese dictation, on by default in this build.
+    var traditionalChinese: Boolean
+        get() = prefs.getBoolean("traditionalChinese", true)
+        set(value) { prefs.edit().putBoolean("traditionalChinese", value).apply() }
     fun options(nextEnglish: Boolean?): SpeechOptions {
         val translated = translation && translatable && (nextEnglish ?: true)
         // A translated dictation is English the model wrote: nothing learned applies to it, and it hints nothing.
@@ -312,6 +324,7 @@ internal class SpeechPreferences(private val context: Context) {
         val vocabulary = forcedSpellings(terms, learned, learnFixes, translated)
         return SpeechOptions(style, spoken, clean, translated, lowercase, endWithPeriod, formatLists, spokenPunctuation,
             vocabulary, fastEnglish, learned, learnFixes, recognitionHints(terms, learned, learnFixes, translated),
-            if (customVocabulary) wordReplacements else emptyList(), candidates)
+            if (customVocabulary) wordReplacements else emptyList(), candidates,
+            qwenChinese = qwenChinese, traditionalChinese = traditionalChinese)
     }
 }

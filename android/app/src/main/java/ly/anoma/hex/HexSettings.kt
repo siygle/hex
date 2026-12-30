@@ -189,6 +189,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val signature = remember(revision) { speech.signature }
     val signatureSameLine = remember(revision) { speech.signatureSameLine }
     val fastEnglish = remember(revision) { speech.fastEnglish }
+    val qwenChinese = remember(revision) { speech.qwenChinese }
+    val traditionalChinese = remember(revision) { speech.traditionalChinese }
     val pickModel = remember(revision) { speech.pickModel }
     // Labs › Pick the English model for this phone chose faster English dictation, and nobody turned it off since.
     val chosenForPhone = remember(revision) { pickModel && !speech.fastEnglishOffByHand && ModelChoiceStore(context).state.decided }
@@ -201,6 +203,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val storedFixes = remember(revision) { fixStore.hasRecords() }
     var forgetting by remember { mutableStateOf(false) }
     val english = ModelStore.english.state.collectAsState().value
+    val qwen = ModelStore.qwenChinese.state.collectAsState().value
     var signatureDraft by remember { mutableStateOf(speech.signatureText) }
     val emojiSuggestions = remember(revision) { typing.emojiSuggestions }
     val emojiSearch = remember(revision) { typing.emojiSearch }
@@ -445,6 +448,34 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 ModelStore.State.Available -> null
                             } else if (english == ModelStore.State.Ready) stringResource(R.string.fast_english_in_use) else null
                             if (line != null) { Rule(); Entry(line, action = { open(Page.Labs) }, titleLines = 3) }
+                        }
+                        Card {
+                            val qwenSize = ModelStore.qwenChinese.megabytes
+                            Toggle(stringResource(R.string.qwen_chinese), stringResource(R.string.qwen_chinese_detail, qwenSize),
+                                qwenChinese, noteLines = Int.MAX_VALUE) {
+                                speech.qwenChinese = it
+                                if (!it && qwen != ModelStore.State.Ready) ModelStore.qwenChinese.delete(context)
+                            }
+                            if (qwenChinese) {
+                                Rule()
+                                when (qwen) {
+                                    ModelStore.State.Available -> Entry(stringResource(R.string.fast_english_download, qwenSize), value = "",
+                                        action = { ModelStore.qwenChinese.download(context) })
+                                    ModelStore.State.WaitingForWifi -> Entry(stringResource(R.string.fast_english_waiting_wifi, qwenSize),
+                                        value = stringResource(R.string.model_use_mobile_data),
+                                        action = { ModelStore.qwenChinese.useMobileData(context) }, titleLines = 2)
+                                    is ModelStore.State.Loading -> Entry(stringResource(R.string.fast_english_loading, qwenSize, qwen.percent))
+                                    is ModelStore.State.Retry -> Entry(stringResource(fastEnglishProblem(qwen.problem)),
+                                        value = stringResource(R.string.model_try_again),
+                                        action = { ModelStore.qwenChinese.download(context) })
+                                    ModelStore.State.Ready -> Entry(stringResource(R.string.fast_english_ready, qwenSize),
+                                        value = stringResource(R.string.fast_english_delete),
+                                        action = { ModelStore.qwenChinese.delete(context); speech.qwenChinese = false })
+                                }
+                            }
+                            Rule()
+                            Toggle(stringResource(R.string.traditional_chinese), stringResource(R.string.traditional_chinese_detail),
+                                traditionalChinese, noteLines = Int.MAX_VALUE) { speech.traditionalChinese = it }
                         }
                     }
                     Page.Keyboard -> {

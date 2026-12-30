@@ -71,7 +71,7 @@ Java_ly_anoma_hex_speech_Parakeet_abort(JNIEnv *, jobject, jlong job) { abandone
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_ly_anoma_hex_speech_Parakeet_decode(JNIEnv *env, jobject, jlong handle, jshortArray samples, jint count,
-                                          jobjectArray vocabulary, jlong job) {
+                                          jobjectArray vocabulary, jstring language, jboolean wordTimestamps, jlong job) {
     try {
     auto session = reinterpret_cast<transcribe_session *>(handle);
     if (!session || !samples || count < 1 || count > env->GetArrayLength(samples)) return nullptr;
@@ -83,7 +83,7 @@ Java_ly_anoma_hex_speech_Parakeet_decode(JNIEnv *env, jobject, jlong handle, jsh
         if (env->ExceptionCheck()) return nullptr;
         for (int j = 0; j < n; ++j) pcm[i + j] = page[j] / 32768.0f;
     }
-    // Custom vocabulary: transcribe.cpp rescores Parakeet's reading of these terms, in priority order.
+    // Custom vocabulary: transcribe.cpp rescores Parakeet's reading or prompts Qwen3-ASR with these terms.
     std::vector<std::string> terms;
     const jsize n = vocabulary ? env->GetArrayLength(vocabulary) : 0;
     for (jsize i = 0; i < n; ++i) {
@@ -96,13 +96,19 @@ Java_ly_anoma_hex_speech_Parakeet_decode(JNIEnv *env, jobject, jlong handle, jsh
     }
     std::vector<const char *> words;
     for (const auto &term : terms) words.push_back(term.c_str());
+    std::string lang;
+    if (language) {
+        const char *chars = env->GetStringUTFChars(language, nullptr);
+        if (chars) { lang = chars; env->ReleaseStringUTFChars(language, chars); }
+        if (env->ExceptionCheck()) return nullptr;
+    }
     transcribe_run_params params;
     transcribe_run_params_init(&params);
     params.vocabulary = words.empty() ? nullptr : words.data();
     params.n_vocabulary = static_cast<int32_t>(words.size());
-    // Each word's start and end, for SentenceEnds (Kotlin): the text is the same with or without them, and they cost
-    // no measurable time.
-    params.timestamps = TRANSCRIBE_TIMESTAMPS_WORD;
+    params.language = lang.empty() ? nullptr : lang.c_str();
+    // Parakeet requests word timestamps for SentenceEnds; Qwen3-ASR emits text only, so AUTO avoids rejecting the run.
+    params.timestamps = wordTimestamps ? TRANSCRIBE_TIMESTAMPS_WORD : TRANSCRIBE_TIMESTAMPS_AUTO;
     struct AbortGuard {
         transcribe_session *s;
         ~AbortGuard() { transcribe_set_abort_callback(s, nullptr, nullptr); }
@@ -115,22 +121,24 @@ Java_ly_anoma_hex_speech_Parakeet_decode(JNIEnv *env, jobject, jlong handle, jsh
 #ifndef NDEBUG
     // As hexspeech.cpp's line: the engine and outcome only, never audio or words.
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-    __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "english %s in %lld ms, %d samples, %d terms",
+    __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "transcribe %s in %lld ms, %d samples, %d terms",
                         status == TRANSCRIBE_OK ? "complete" : status == TRANSCRIBE_ERR_ABORTED ? "abandoned" : "failed",
                         static_cast<long long>(ms), count, static_cast<int>(words.size()));
 #endif
     if (status != TRANSCRIBE_OK) return nullptr;
     const char *text = transcribe_full_text(session);
     if (!text) return nullptr;
-    // The text on the first line, then one "start\tend\tword" line (milliseconds) per word.
     std::string bytes(text);
-    for (char &ch : bytes) if (ch == '\n') ch = ' ';
-    const int n_words = transcribe_n_words(session);
-    for (int i = 0; i < n_words; ++i) {
-        transcribe_word word;
-        transcribe_word_init(&word);
-        if (transcribe_get_word(session, i, &word) != TRANSCRIBE_OK || !word.text) continue;
-        bytes += '\n' + std::to_string(word.t0_ms) + '\t' + std::to_string(word.t1_ms) + '\t' + word.text;
+    if (wordTimestamps) {
+        // The text on the first line, then one "start\tend\tword" line (milliseconds) per word.
+        for (char &ch : bytes) if (ch == '\n') ch = ' ';
+        const int n_words = transcribe_n_words(session);
+        for (int i = 0; i < n_words; ++i) {
+            transcribe_word word;
+            transcribe_word_init(&word);
+            if (transcribe_get_word(session, i, &word) != TRANSCRIBE_OK || !word.text) continue;
+            bytes += '\n' + std::to_string(word.t0_ms) + '\t' + std::to_string(word.t1_ms) + '\t' + word.text;
+        }
     }
     // JNI's modified UTF-8 is not standard UTF-8 (notably for supplementary code points).
     auto result = env->NewByteArray(static_cast<jsize>(bytes.size()));

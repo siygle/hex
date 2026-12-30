@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qwen_chinese">Qwen3-ASR 0.6B（中文語音）</string>
+    <string name="qwen_chinese_detail">使用 Qwen3-ASR 0.6B（Q4_K_M，%1$d MB）進行中文與中英夾雜語音輸入。尚未下載完成前會自動回退至 Whisper。</string>
+    <string name="traditional_chinese">繁體中文輸出（OpenCC）</string>
+    <string name="traditional_chinese_detail">透過 OpenCC（s2twp）將中文語音辨識結果轉為台灣繁體中文與台灣慣用詞。</string>
+</resources>
